@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>冰原纪元 · Frost Era</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="snow" aria-hidden="true"></div>
+
+<div id="app">
+  <header id="topbar">
+    <div id="resbar"></div>
+    <button id="settingsbtn" data-act="settings" title="设置">⚙️</button>
+  </header>
+
+  <div id="questchip" data-act="gotoQuests"></div>
+
+  <main id="view"></main>
+
+  <nav id="bottomnav">
+    <button data-act="nav" data-view="city" class="navbtn">🏰<span>城市</span></button>
+    <button data-act="nav" data-view="world" class="navbtn">🗺️<span>世界</span></button>
+    <button data-act="nav" data-view="heroes" class="navbtn">🦸<span>英雄</span></button>
+    <button data-act="nav" data-view="quests" class="navbtn">📜<span>任务</span></button>
+  </nav>
+</div>
+
+<div id="modal-root"></div>
+<div id="toasts"></div>
+
+<div id="hook" hidden>
+  <canvas id="hookcv"></canvas>
+  <div id="hookhud">
+    <div id="hooktime"></div>
+    <div id="hookhp"></div>
+    <div id="hookkills"></div>
+  </div>
+  <div id="hooktip">点击屏幕射击 · 保卫篝火 🔥</div>
+  <button id="hookskip" data-act="skipHook">跳过开场 ›</button>
+  <div id="hookresult" hidden></div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
