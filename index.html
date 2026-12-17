@@ -6,14 +6,33 @@
 <title>冰原纪元 · Frost Era</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="cinema.css">
+<link rel="stylesheet" href="weather.css">
+<link rel="stylesheet" href="frontier.css">
 </head>
 <body>
 <div id="snow" aria-hidden="true"></div>
 
-<div id="app">
+<section id="intro" hidden>
+  <div class="vista"></div>
+  <div class="cover-menu">
+    <div class="crest"><i></i><img src="assets/snowflake.svg" alt=""><i></i></div>
+    <h1>冰原纪元</h1>
+    <div class="english" lang="en">F R O S T &nbsp; E R A</div>
+    <button id="begin" data-act="begin"><span>开始游戏</span></button>
+    <button class="bypass" data-act="skipHook">跳过序章<img src="assets/chevrons-right.svg" alt=""></button>
+  </div>
+  <footer><span>FROST ERA &nbsp; / &nbsp; 北境远征</span><span>北境荒原 &nbsp; · &nbsp; 72° 18′ N</span></footer>
+</section>
+<div id="controls">
+  <button id="sound" title="开启声音" aria-label="开启声音"><img src="assets/volume-x.svg" alt=""></button>
+  <button id="screen" title="全屏" aria-label="全屏"><img src="assets/maximize.svg" alt=""></button>
+</div>
+<div id="app" hidden>
+  <canvas id="city-effects" aria-hidden="true"></canvas>
   <header id="topbar">
     <div id="resbar"></div>
-    <button id="settingsbtn" data-act="settings" title="设置">⚙️</button>
+    <button id="settingsbtn" data-act="settings" title="设置"><img src="assets/settings.svg" alt="设置"></button>
   </header>
 
   <div id="questchip" data-act="gotoQuests"></div>
@@ -21,10 +40,12 @@
   <main id="view"></main>
 
   <nav id="bottomnav">
-    <button data-act="nav" data-view="city" class="navbtn">🏰<span>城市</span></button>
-    <button data-act="nav" data-view="world" class="navbtn">🗺️<span>世界</span></button>
-    <button data-act="nav" data-view="heroes" class="navbtn">🦸<span>英雄</span></button>
-    <button data-act="nav" data-view="quests" class="navbtn">📜<span>任务</span></button>
+    <button data-act="nav" data-view="city" class="navbtn"><img src="assets/castle.svg" alt=""><span>城市</span></button>
+    <button data-act="nav" data-view="world" class="navbtn"><img src="assets/map.svg" alt=""><span>世界</span></button>
+    <button data-act="nav" data-view="expedition" class="navbtn"><img src="assets/compass.svg" alt=""><span>远征</span></button>
+    <button data-act="nav" data-view="heroes" class="navbtn"><img src="assets/users.svg" alt=""><span>英雄</span></button>
+    <button data-act="nav" data-view="quests" class="navbtn"><img src="assets/scroll-text.svg" alt=""><span>任务</span></button>
+    <button data-act="nav" data-view="store" class="navbtn"><img src="assets/store.svg" alt=""><span>商店</span></button>
   </nav>
 </div>
 
@@ -38,11 +59,15 @@
     <div id="hookhp"></div>
     <div id="hookkills"></div>
   </div>
-  <div id="hooktip">点击屏幕射击 · 保卫篝火 🔥</div>
+  <div id="hooktip">守住篝火，等到黎明</div>
   <button id="hookskip" data-act="skipHook">跳过开场 ›</button>
   <div id="hookresult" hidden></div>
 </div>
 
+<script src="cinema.js"></script>
+<script src="weather.js"></script>
+<script src="expedition.js"></script>
+<script src="store.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

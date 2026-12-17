@@ -105,7 +105,7 @@ function newGame() {
     heroes: [], marches: [], world: genWorld(),
     quest: 0,
     stats: { kills: 0, gathers: 0, rescued: 0, trained: 0, recruits: 0, beastLv: {} },
-    workshopProg: 0, reports: [], lastSeen: now(),
+    workshopProg: 0, reports: [], lastSeen: now(), weather: newWeather(), frontier: newFrontier(),
   };
 }
 
@@ -116,7 +116,9 @@ function load() {
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || d.v !== 1) return null;
-    return Object.assign(newGame(), d);
+    const fresh = newGame();
+    d.frontier = Object.assign(fresh.frontier, d.frontier);
+    return Object.assign(fresh, d);
   } catch (e) { return null; }
 }
 
@@ -138,7 +140,7 @@ function toast(msg, cls) {
   setTimeout(() => t.remove(), 2800);
 }
 function openModal(html) {
-  $('#modal-root').innerHTML = '<div class="modal-back" data-act="backdrop"><div class="modal"><button class="mclose" data-act="closeModal">✕</button>' + html + '</div></div>';
+  $('#modal-root').innerHTML = '<div class="modal-back" data-act="backdrop"><div class="modal"><button class="mclose" data-act="closeModal" title="关闭"><img src="assets/x.svg" alt="关闭"></button>' + html + '</div></div>';
 }
 function closeModal() { $('#modal-root').innerHTML = ''; }
 
@@ -196,11 +198,11 @@ function applyReward(r) {
 }
 
 /* ================= 逻辑 tick ================= */
-function prodPerMin(b, lv) {
+function prodPerMin(b, lv, rate = weatherRate()) {
   const out = {};
   const def = BUILDINGS[b];
   if (!def.prod) return out;
-  for (const k in def.prod) out[k] = def.prod[k] * lv * (1 + .05 * (furnaceLv() - 1));
+  for (const k in def.prod) out[k] = def.prod[k] * lv * (1 + .05 * (furnaceLv() - 1)) * rate;
   return out;
 }
 
@@ -209,6 +211,7 @@ function completeUpgrade() {
   const slot = S.slots[u.slot];
   if (slot) slot.lv = u.target; else S.slots[u.slot] = { b: u.b, lv: u.target };
   S.upg = null;
+  progressContract('build');
   toast(BUILDINGS[u.b].icon + ' ' + BUILDINGS[u.b].name + ' 升至 ' + u.target + ' 级', 'good');
   if (u.b === 'furnace') {
     const unlocked = SLOT_UNLOCK.filter(l => l === u.target).length;
@@ -266,6 +269,8 @@ function resolveAttack(m, t) {
 function deliverLoot(m) {
   for (const k in m.troops) S.troops[k] += m.troops[k];
   if (m.loot) {
+    S.frontier.coins += 5;
+    progressContract('haul');
     if (m.loot.res) gainRes(m.loot.res);
     if (m.loot.tokens) S.tokens += m.loot.tokens;
     if (m.loot.xp) S.xp += m.loot.xp;
@@ -273,7 +278,7 @@ function deliverLoot(m) {
       const n = Math.max(0, Math.min(m.loot.survivors, survivorCap() - S.survivors));
       S.survivors += n; S.stats.rescued += n;
     }
-    toast('📦 战利品已入库' + (m.loot.survivors ? ' · 🧍 救回幸存者' : ''), 'gold');
+    toast('战利品已入库 · 霜币 +5' + (m.loot.survivors ? ' · 救回幸存者' : ''), 'gold');
   }
 }
 
@@ -342,9 +347,10 @@ let respawnT = 0;
 function logicTick(dt) {
   const t = now();
   const cap = storageCap();
+  const rate = document.hidden ? 1 : weatherRate();
   for (const slot of S.slots) {
     if (!slot) continue;
-    const p = prodPerMin(slot.b, slot.lv);
+    const p = prodPerMin(slot.b, slot.lv, rate);
     for (const k in p) S.res[k] = Math.min(cap, S.res[k] + p[k] / 60 * dt);
   }
   if (lvOf('workshop') > 0) {
@@ -352,6 +358,7 @@ function logicTick(dt) {
     while (S.workshopProg >= 240 && S.speedups < 20) { S.workshopProg -= 240; S.speedups++; toast('🛠️ 工坊产出 ⏩ 加速×1', 'good'); }
     if (S.speedups >= 20) S.workshopProg = Math.min(S.workshopProg, 240);
   }
+  if (!document.hidden) tickWeather(dt);
   tickQueues(t);
   respawnT += dt;
   if (respawnT >= 45) {
@@ -376,7 +383,7 @@ function applyOffline() {
   const cap = storageCap();
   for (const slot of S.slots) {
     if (!slot) continue;
-    const p = prodPerMin(slot.b, slot.lv);
+    const p = prodPerMin(slot.b, slot.lv, 1);
     for (const k in p) S.res[k] = Math.min(cap, S.res[k] + p[k] / 60 * dt);
   }
   tickQueues(now());
@@ -393,13 +400,11 @@ function applyOffline() {
 /* ================= 渲染 ================= */
 function renderTopbar() {
   const cap = storageCap();
-  let h = Object.keys(RES).map(k =>
-    '<span class="reschip" title="容量 ' + fmt(cap) + '"><span class="ric">' + RES[k].icon + '</span>' + fmt(S.res[k]) + '</span>').join('');
-  h += '<span class="reschip" title="幸存者 / 上限"><span class="ric">🧍</span>' + S.survivors + '<small>/' + survivorCap() + '</small></span>';
-  h += '<span class="reschip" title="招募令"><span class="ric">🎖️</span>' + S.tokens + '</span>';
-  h += '<span class="reschip" title="英雄经验"><span class="ric">✨</span>' + fmt(S.xp) + '</span>';
-  h += '<span class="reschip" title="加速道具"><span class="ric">⏩</span>' + S.speedups + '</span>';
-  $('#resbar').innerHTML = h;
+  const chip = (icon, title, value) => `<span class="reschip" title="${title}"><img src="assets/${icon}.svg" alt="${title}">${value}</span>`;
+  const icons = { food:'beef', wood:'trees', coal:'mountain', iron:'cog' };
+  $('#resbar').innerHTML = Object.keys(RES).map(k => chip(icons[k], RES[k].name + ' / 容量 ' + fmt(cap), fmt(S.res[k]))).join('') +
+    chip('user', '幸存者', `${S.survivors}<small>/${survivorCap()}</small>`) + chip('medal', '招募令', S.tokens) +
+    chip('sparkles', '英雄经验', fmt(S.xp)) + chip('fast-forward', '加速道具', S.speedups);
 }
 
 function renderQuestChip() {
@@ -412,7 +417,7 @@ function renderQuestChip() {
   const q = QUESTS[S.quest];
   const ready = q.check(S);
   el.className = ready ? 'ready' : '';
-  el.innerHTML = '<span class="qtag">📜 主线 ' + (S.quest + 1) + '/' + QUESTS.length + '</span><span class="qtxt">' + q.name + '</span><span class="qstate">' + (ready ? '✅ 可领取' : '进行中 ›') + '</span>';
+  el.innerHTML = '<span class="qtag">主线 ' + (S.quest + 1) + '/' + QUESTS.length + '</span><span class="qtxt">' + q.name + '</span><span class="qstate">' + (ready ? '可领取' : '进行中 ›') + '</span>';
 }
 
 function buildingCardInfo(slot) {
@@ -433,39 +438,34 @@ function buildingCardInfo(slot) {
   return '';
 }
 
+const plots = [[50,45],[22,51],[78,51],[32,73],[68,73],[35,18],[14,25],[86,25],[50,88],[12,85],[88,85],[65,18]];
 function renderCity() {
   const fl = furnaceLv();
-  let h = '<div id="citybanner"><h2><span class="flame">🔥</span> 熔炉之心 · ' + fl + ' 级</h2>' +
-    '<p>室外 ' + (-18 - fl * 4) + '°C · 炉火不熄，文明不灭。升级熔炉解锁更多地基与建筑等级。</p></div>';
-  h += '<div class="bgrid">';
+  let h = '<div class="city-map"><button id="forecast" data-act="forecast" aria-haspopup="dialog"></button>';
   S.slots.forEach((slot, i) => {
+    const pos = `style="left:${plots[i][0]}%;top:${plots[i][1]}%" data-act="slot" data-i="${i}"`;
     if (SLOT_UNLOCK[i] > fl) {
-      h += '<div class="bcard locked"><div class="bic">🔒</div><div class="bname">冻土</div><div class="binfo">熔炉 ' + SLOT_UNLOCK[i] + ' 级解锁</div></div>';
+      h += `<button class="plot frozen" ${pos} title="熔炉 ${SLOT_UNLOCK[i]} 级解锁"><img src="assets/lock-keyhole.svg" alt="锁定">${SLOT_UNLOCK[i]}</button>`;
       return;
     }
     const upgHere = S.upg && S.upg.slot === i;
     if (!slot && !upgHere) {
-      h += '<div class="bcard empty" data-act="slot" data-i="' + i + '"><div class="bic">＋</div><div class="bname">空地</div><div class="binfo">点击建造</div></div>';
+      h += `<button class="plot vacant" ${pos}><img src="assets/plus.svg" alt="">建造</button>`;
       return;
     }
     const b = upgHere && !slot ? S.upg.b : slot.b;
     const lv = slot ? slot.lv : 0;
     const def = BUILDINGS[b];
-    h += '<div class="bcard ' + (b === 'furnace' ? 'furnace ' : '') + (upgHere ? 'upgrading' : '') + '" data-act="slot" data-i="' + i + '">';
-    h += '<div class="bic">' + def.icon + '</div><div class="bname">' + def.name + '</div>';
+    h += `<button class="plot ${b}" ${pos} title="${slot ? buildingCardInfo(slot) : '建造中'}">${def.name} <b>${lv || ''}</b>`;
     if (upgHere) {
       const pct = Math.min(100, (1 - (S.upg.end - now()) / S.upg.total) * 100);
-      h += '<div class="blv">' + (slot ? lv + '→' + S.upg.target : '建造中') + '</div>';
       h += '<div class="pbar fire"><i style="width:' + pct + '%"></i></div>';
-      h += '<div class="btime">⏳ ' + ftime(S.upg.end - now()) + '</div>';
-    } else {
-      h += '<div class="blv">Lv.' + lv + '</div><div class="binfo">' + buildingCardInfo(slot) + '</div>';
     }
-    h += '</div>';
+    h += '</button>';
   });
   h += '</div>';
   if (S.upg) {
-    h += '<div class="section-title">🏗️ 建造队列</div><div class="panel" style="display:flex;align-items:center;gap:10px">' +
+    h += '<div class="build-queue">' +
       '<span style="flex:1;font-size:12px">' + BUILDINGS[S.upg.b].icon + ' ' + BUILDINGS[S.upg.b].name + ' → ' + S.upg.target + ' 级 · ' + ftime(S.upg.end - now()) + '</span>' +
       '<button class="btn sm gold" data-act="speedup" data-q="upg" ' + (S.speedups < 1 ? 'disabled' : '') + '>⏩ 加速</button></div>';
   }
@@ -480,76 +480,121 @@ function tileEmoji(t) {
   return '❄️';
 }
 
-function renderWorld() {
-  let h = '<div id="worldwrap">';
-  h += '<div class="panel"><div class="wgrid">';
-  S.world.forEach((t, i) => {
-    if (!revealed(i)) { h += '<div class="wtile fog" data-act="tile" data-i="' + i + '">❄</div>'; return; }
-    const marching = S.marches.some(m => m.tile === i);
-    h += '<div class="wtile ' + (t.type === 'city' ? 'city' : '') + (marching ? ' marching' : '') + '" data-act="tile" data-i="' + i + '">' + tileEmoji(t) +
-      (t.lv ? '<span class="tlv">' + t.lv + '</span>' : '') + '</div>';
-  });
-  h += '</div><div class="wlegend" style="margin-top:8px"><span>🏰 城市</span><span>🌲🍖⚫⚙️ 资源点</span><span>🐺 野兽</span><span>🏚️ 废墟(救援)</span><span>❄ 迷雾需瞭望塔</span></div></div>';
+const terrainIcons = { city:'castle', beast:'paw-print', ruin:'tent-tree', food:'beef', wood:'trees', coal:'mountain', iron:'cog' };
+const terrainNames = { city:'避难所', beast:'野兽', ruin:'废墟', res:'资源', empty:'雪地' };
+function tileName(t) {
+  return t.type === 'res' ? RES[t.rk].name : t.type === 'beast' ? BEASTS[t.lv].name : terrainNames[t.type];
+}
+function travelTime(i) {
+  return Math.round((tileDist(i) * 4 + 6) / (1 + .1 * lvOf('tower'))) * 1000;
+}
 
-  h += '<div class="section-title">🚩 行军 (' + S.marches.length + '/' + maxMarches() + ')</div><div class="panel">';
-  if (!S.marches.length) h += '<div class="dim" style="font-size:12px">暂无部队在外。点击地图上的野兽或资源点派遣部队。</div>';
+function mapRoute(m) {
+  const dx = m.tile % 9 - 4, dy = Math.floor(m.tile / 9) - 4;
+  const progress = Math.min(1, Math.max(0, (m.tEnd - now()) / m.phaseTotal));
+  const pos = m.phase === 'work' ? 1 : m.phase === 'back' ? progress : 1 - progress;
+  return `<div class="route" style="width:${Math.hypot(dx,dy)*100/9}%;transform:rotate(${Math.atan2(dy,dx)}rad)"><i style="left:${pos*100}%"></i></div>`;
+}
+
+function renderWorld() {
+  const filter = M.filter || 'all';
+  const counts = { res:0, beast:0, ruin:0 };
+  const nearby = [];
+  let h = '<div id="worldwrap"><section class="atlas"><header><h2>北境荒原</h2><span>视野半径　' + Math.min(revealR(),4) + ' 格</span></header><div class="wgrid">';
+  S.world.forEach((t, i) => {
+    if (!revealed(i)) { h += `<button class="wtile fog" data-act="tile" data-i="${i}" title="迷雾 · 升级瞭望塔" tabindex="-1"></button>`; return; }
+    if (t.type in counts) counts[t.type]++;
+    const busy = S.marches.some(m => m.tile === i);
+    const visible = filter === 'all' || filter === t.type || t.type === 'city' || busy;
+    if (!visible || t.type === 'empty') { h += '<div class="wtile"></div>'; return; }
+    if (t.type !== 'city' && !busy) nearby.push(i);
+    const label = tileName(t) + (t.lv ? ` Lv.${t.lv}` : '');
+    h += `<button class="wtile ${t.type}" data-act="tile" data-i="${i}" title="${label}" aria-label="${label}"><span><img src="assets/${terrainIcons[t.rk || t.type]}.svg" alt="">${t.lv ? `<b>${t.lv}</b>` : ''}</span></button>`;
+  });
+  h += S.marches.map(mapRoute).join('') + '</div><div class="wlegend">';
+  for (const key of ['all', 'res', 'beast', 'ruin']) {
+    h += `<button data-act="filterMap" data-filter="${key}" aria-pressed="${filter === key}">${key === 'all' ? '全部' : terrainNames[key]+' '+counts[key]}</button>`;
+  }
+  h += '</div></section><section class="field-log">';
+
+  h += `<header><h2>行军队列</h2><span>${S.marches.length} / ${maxMarches()}</span></header><div class="panel">`;
+  if (!S.marches.length) h += '<div class="dim standby"><img src="assets/compass.svg" alt="">部队待命</div>';
   for (const m of S.marches) {
     const t = S.world[m.tile];
     const pct = Math.min(100, (1 - (m.tEnd - now()) / m.phaseTotal) * 100);
     const phaseTxt = { out: '前往', work: m.kind === 'gather' ? '采集中' : '探索中', back: '返回' }[m.phase];
     const n = Object.values(m.troops).reduce((a, b) => a + b, 0);
-    h += '<div class="marchrow"><span class="mic">' + (m.kind === 'attack' ? '⚔️' : m.kind === 'gather' ? '⛏️' : '🏚️') + '</span>' +
-      '<div class="mbody"><div>' + phaseTxt + ' · ' + tileEmoji(t) + ' ' + n + ' 名士兵 · ' + ftime(m.tEnd - now()) + '</div>' +
+    h += '<div class="marchrow"><img src="assets/flag.svg" alt="">' +
+      '<div class="mbody"><div>' + phaseTxt + ' · ' + (m.phase === 'back' ? '避难所' : tileName(t)) + ' · ' + n + ' 人 · ' + ftime(m.tEnd - now()) + '</div>' +
       '<div class="pbar ' + (m.phase === 'back' ? 'good' : '') + '"><i style="width:' + pct + '%"></i></div></div>' +
       (m.phase !== 'back' ? '<button class="btn sm ghost" data-act="recall" data-id="' + m.id + '">召回</button>' : '') +
-      '<button class="btn sm ghost" data-act="speedup" data-q="march" data-id="' + m.id + '" ' + (S.speedups < 1 ? 'disabled' : '') + '>⏩</button></div>';
+      '<button class="btn sm ghost" title="加速 60 秒" data-act="speedup" data-q="march" data-id="' + m.id + '" ' + (S.speedups < 1 ? 'disabled' : '') + '><img src="assets/fast-forward.svg" alt="加速"></button></div>';
   }
   h += '</div>';
   if (S.reports.length) {
-    h += '<div class="section-title">📯 战报</div><div class="panel">';
+    h += '<header><h2>近期战报</h2></header><div class="panel">';
     for (const r of S.reports.slice(0, 3)) {
-      h += '<div class="marchrow"><span class="mic">' + r.icon + '</span><div class="mbody" style="font-size:12px">' +
+      h += '<div class="marchrow"><img src="assets/paw-print.svg" alt=""><div class="mbody" style="font-size:12px">' +
         (r.win ? '<span class="good">胜利</span>' : '<span class="bad">失败</span>') + ' · ' + r.name + ' Lv.' + r.lv + '</div>' +
         '<button class="btn sm ghost" data-act="report" data-id="' + r.time + '">查看</button></div>';
     }
     h += '</div>';
   }
-  h += '</div>';
+  h += '<header><h2>附近目标</h2><span>单程用时</span></header>';
+  if (!nearby.length) h += '<p class="dim">视野内暂无可用目标</p>';
+  for (const i of nearby.sort((a,b) => tileDist(a) - tileDist(b)).slice(0,5)) {
+    const t = S.world[i];
+    const detail = t.type === 'res' ? `储量 ${t.amount}` : t.type === 'beast' ? `战力 ${BEASTS[t.lv].power}` : '搜救';
+    h += `<button class="target-row" data-act="tile" data-i="${i}"><img src="assets/${terrainIcons[t.rk || t.type]}.svg" alt="">${tileName(t)} Lv.${t.lv}<span>${detail}</span>${ftime(travelTime(i))}</button>`;
+  }
+  h += '</section></div>';
   return h;
+}
+
+function portrait(d) {
+  const look = S.frontier.equipped[d.id] ? d.id+'-alt' : d.id;
+  return `<img class="portrait" src="assets/${look}.webp" alt="">`;
 }
 
 function renderHeroes() {
-  let h = '<div class="panel" style="display:flex;align-items:center;gap:10px;margin-bottom:10px">' +
-    '<span style="font-size:26px">🗿</span><div style="flex:1;font-size:12px" class="dim">英雄祭坛 · 消耗 🎖️ 招募令召唤英雄<br>重复英雄转化为 ✨ 经验</div>' +
-    '<button class="btn gold" data-act="recruit" ' + (lvOf('altar') < 1 || S.tokens < 1 ? 'disabled' : '') + '>招募 ×1</button></div>';
-  if (lvOf('altar') < 1) h += '<div class="panel dim" style="font-size:12px;margin-bottom:10px">需要先建造「英雄祭坛」（熔炉 2 级解锁）。</div>';
-  h += '<div class="section-title">🦸 我的英雄 · ✨ 经验 ' + fmt(S.xp) + '</div>';
-  if (!S.heroes.length) {
-    h += '<div class="panel dim" style="font-size:12px">还没有英雄。招募英雄带领部队，可大幅提升战力与负重。</div>';
-  } else {
-    h += '<div class="hgrid">';
-    for (const owned of S.heroes) {
-      const d = heroDef(owned.id);
-      const upCost = owned.lv * 120;
-      h += '<div class="hcard rar' + d.rar + '"><span class="hic">' + d.icon + '</span>' +
-        '<div class="hname">' + d.name + '</div><span class="hrar ' + d.rar + '">' + d.rar + '</span> <span class="blv ice" style="font-size:11px">Lv.' + owned.lv + '</span>' +
-        '<div class="hstats">⚔️ 攻击 +' + heroAtkPct(owned) + '% · 🛡️ 减伤 +' + heroDefPct(owned) + '%<br>📦 负重 +' + heroCarryPct(owned) + '%</div>' +
-        '<button class="btn sm" data-act="heroUp" data-id="' + d.id + '" ' + (S.xp < upCost ? 'disabled' : '') + '>升级 ✨' + upCost + '</button></div>';
-    }
-    h += '</div>';
-  }
-  return h;
+  const d = heroDef(M.hero || S.heroes[0]?.id) || HEROES[0];
+  const owned = heroById(d.id);
+  const stats = owned || { id: d.id, lv: 1 };
+  const cost = stats.lv * 120;
+  const [role, name] = d.name.split('·');
+  const altar = lvOf('altar');
+  const roster = HEROES.map(hero => {
+    const member = heroById(hero.id);
+    return `<button class="candidate ${hero.rar}" data-act="inspectHero" data-id="${hero.id}" aria-pressed="${hero === d}" title="${hero.name}">
+      ${portrait(hero)}<b>${hero.rar}</b><span>${hero.name.split('·')[1]}${member ? ' · '+member.lv : ''}</span></button>`;
+  }).join('');
+  return `<div class="gallery">
+    <section class="featured ${d.rar}">${portrait(d)}
+      <div class="identity"><b>${d.rar}　${role}</b><h2>${name}</h2>
+      <span>${owned ? '已入队　Lv.'+stats.lv : '未招募　·　初始属性'}</span></div>
+      ${skins[d.id] ? `<button class="wardrobe" data-act="preview" data-id="${d.id}">${S.frontier.equipped[d.id] ? skins[d.id].name : '试装'}</button>` : ''}
+    </section>
+    <section class="registry">
+      <header><h2>北境英雄</h2><span>已招募　${S.heroes.length} / ${HEROES.length}</span></header>
+      <div class="roster">${roster}</div>
+      <div class="bonuses"><span>攻击<b>+${heroAtkPct(stats)}%</b></span><span>减伤<b>+${heroDefPct(stats)}%</b></span><span>负重<b>+${heroCarryPct(stats)}%</b></span></div>
+      ${owned ? `<div class="roster-action"><span>英雄经验　${fmt(S.xp)}</span><button class="btn" data-act="heroUp" data-id="${d.id}" ${S.xp < cost ? 'disabled' : ''}>升级 · ${cost} 经验</button></div>` : ''}
+      <div class="roster-action"><span>${altar ? `招募令　${S.tokens}<small>重复英雄转化为经验</small>` : '熔炉 2 级解锁英雄祭坛'}</span>
+      ${altar ? `<button class="btn gold" data-act="recruit" ${S.tokens ? '' : 'disabled'}>随机招募 ×1</button>` : '<button class="btn gold" data-act="nav" data-view="city">前往城市</button>'}</div>
+    </section></div>`;
 }
 
 function renderQuests() {
-  let h = '<div class="section-title">📜 第一章 · 冰原余生</div>';
+  let h = `<div class="switches mission-tabs"><button data-act="missionTab" data-id="story" aria-pressed="${!M.guild}">冰原余生 · ${S.quest}/${QUESTS.length}</button><button data-act="missionTab" data-id="guild" aria-pressed="${!!M.guild}">北境公会${contractReady()?' · 可领取':''}</button></div>`;
+  if (M.guild) return h + renderGuild();
+  h += '<div class="section-title">第一章 · 冰原余生</div>';
   QUESTS.forEach((q, i) => {
     const done = i < S.quest;
     const cur = i === S.quest;
     const ready = cur && q.check(S);
     h += '<div class="questrow ' + (done ? 'done' : cur ? 'cur' : 'locked') + '">' +
-      '<span class="qic">' + (done ? '✅' : q.icon) + '</span><div class="qbody">' +
-      '<div class="qname">' + (i + 1) + '. ' + q.name + '</div><div class="qrew">奖励：' + rewardText(q.reward) + '</div></div>' +
+      '<span class="qic">' + (done ? '<img src="assets/check.svg" alt="完成">' : String(i+1).padStart(2,'0')) + '</span><div class="qbody">' +
+      '<div class="qname">' + q.name + '</div><div class="qrew">' + questPrizes(q.reward) + '</div></div>' +
       (ready ? '<button class="btn fire sm" data-act="claim">领取</button>' : cur ? '<span class="dim" style="font-size:11px">进行中</span>' : '') +
       '</div>';
   });
@@ -557,14 +602,22 @@ function renderQuests() {
   return h;
 }
 
+let lastViewHtml;
 function renderAll() {
+  const changed = $('#app').dataset.view !== S.view;
+  $('#app').dataset.view = S.view;
   renderTopbar();
   renderQuestChip();
   const v = $('#view');
-  const st = v.scrollTop;
-  v.innerHTML = { city: renderCity, world: renderWorld, heroes: renderHeroes, quests: renderQuests }[S.view]();
-  v.scrollTop = st;
+  const html = { city: renderCity, world: renderWorld, heroes: renderHeroes, quests: renderQuests, expedition: renderExpedition, store: renderStore }[S.view]();
+  if (html !== lastViewHtml) {
+    const st = changed ? 0 : v.scrollTop;
+    v.innerHTML = lastViewHtml = html;
+    v.scrollTop = st;
+  }
   document.querySelectorAll('.navbtn').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
+  $('.navbtn[data-view=quests]').classList.toggle('payday',contractReady());
+  renderWeather();
 }
 
 /* ================= 弹窗 ================= */
@@ -589,6 +642,15 @@ function upgradeSection(i) {
     h += '<div class="mactions"><button class="btn fire" data-act="upgrade" data-i="' + i + '" ' + (busy || !afford ? 'disabled' : '') + '>' +
       (busy ? '队列忙碌' : !afford ? '资源不足' : '🔨 升级') + '</button></div>';
   }
+  return h;
+}
+
+function productionRows(slot) {
+  const output = level => Object.entries(prodPerMin(slot.b, level))
+    .map(([k, amount]) => `${RES[k].name} +${Math.round(amount*10)/10}/分`).join(' ');
+  let h = `<div class="mrow"><span>当前产出</span><span>${output(slot.lv)}</span></div>`;
+  if (weatherRate() < 1) h += `<div class="mrow"><span>暴雪影响</span><span class="bad">产量降至 ${weatherRate()*100}%</span></div>`;
+  if (slot.lv < furnaceLv()) h += `<div class="mrow"><span>下一级</span><span class="good">${output(slot.lv+1)}</span></div>`;
   return h;
 }
 
@@ -655,12 +717,7 @@ function openBuilding(i) {
     const pct = Math.floor(S.workshopProg / 240 * 100);
     h += '<div class="mrow"><span>下一个 ⏩</span><span>' + pct + '%</span></div><div class="pbar"><i style="width:' + pct + '%"></i></div>';
   } else if (def.prod) {
-    const cur = prodPerMin(b, slot.lv);
-    h += '<div class="mrow"><span>当前产出</span><span>' + Object.keys(cur).map(k => RES[k].icon + '+' + Math.round(cur[k]) + '/分').join(' ') + '</span></div>';
-    if (slot.lv < furnaceLv()) {
-      const nxt = prodPerMin(b, slot.lv + 1);
-      h += '<div class="mrow"><span>下一级</span><span class="good">' + Object.keys(nxt).map(k => RES[k].icon + '+' + Math.round(nxt[k]) + '/分').join(' ') + '</span></div>';
-    }
+    h += `<div id="production" data-slot="${i}">${productionRows(slot)}</div>`;
   } else if (b === 'house') {
     h += '<div class="mrow"><span>幸存者上限</span><span>' + survivorCap() + '</span></div>';
   } else if (b === 'warehouse') {
@@ -725,9 +782,9 @@ function openMarch(i, kind) {
   const avail = totalTroops();
   if (avail < 1) { toast('没有可用士兵，先去兵营训练', 'bad'); return; }
   if (S.marches.length >= maxMarches()) { toast('行军队列已满（升级瞭望塔增加队列）', 'bad'); return; }
-  const travel = Math.round((tileDist(i) * 4 + 6) / (1 + .1 * lvOf('tower'))) * 1000;
+  const travel = travelTime(i);
   let h = '<h3>' + (kind === 'attack' ? '⚔️ 进攻' : kind === 'gather' ? '⛏️ 采集' : '🔦 探索') + ' ' + tileEmoji(t) + '</h3>' +
-    '<div class="msub">路程约 ' + ftime(travel) + '（往返）。' + (kind === 'attack' ? '敌方战力 ' + fmt(BEASTS[t.lv].power) + '。' : '') + '</div>';
+    '<div class="msub">单程约 ' + ftime(travel) + '。' + (kind === 'attack' ? '敌方战力 ' + fmt(BEASTS[t.lv].power) + '。' : '') + '</div>';
   for (const k in TROOPS) {
     h += '<div class="field"><label>' + TROOPS[k].icon + ' ' + TROOPS[k].name + '（可用 ' + S.troops[k] + '）</label>' +
       '<input type="number" id="mt_' + k + '" min="0" max="' + S.troops[k] + '" value="0"></div>';
@@ -808,16 +865,12 @@ function doRecruit() {
   const pool = HEROES.filter(h => h.rar === rar);
   const d = pool[Math.floor(Math.random() * pool.length)];
   const owned = heroById(d.id);
-  let h;
-  if (owned) {
-    S.xp += DUPE_XP[rar];
-    h = '<div class="recruitflash"><span class="bigic">' + d.icon + '</span><div class="rname">' + d.name + '</div>' +
-      '<span class="hrar ' + rar + '">' + rar + '</span><div class="msub" style="margin-top:10px">已拥有该英雄，转化为 ✨' + DUPE_XP[rar] + ' 经验</div></div>';
-  } else {
-    S.heroes.push({ id: d.id, lv: 1 });
-    h = '<div class="recruitflash"><span class="bigic">' + d.icon + '</span><div class="rname">' + d.name + '</div>' +
-      '<span class="hrar ' + rar + '">' + rar + '</span><div class="msub" style="margin-top:10px">新英雄加入！⚔️+' + d.atk + '% 🛡️+' + d.def + '% 📦+' + d.hp + '%</div></div>';
-  }
+  if (owned) S.xp += DUPE_XP[rar];
+  else S.heroes.push({ id: d.id, lv: 1 });
+  M.hero = d.id;
+  chime(rar === 'SSR' ? 659 : 330, 1.6);
+  let h = `<div class="reveal-hero ${rar}">${portrait(d)}<b>${rar}　${owned ? '重逢' : '新英雄加入'}</b>
+    <h2>${d.name}</h2><p>${owned ? `转化为 ${DUPE_XP[rar]} 经验` : `攻击 +${d.atk}%　减伤 +${d.def}%　负重 +${d.hp}%`}</p></div>`;
   h += '<div class="mactions"><button class="btn" data-act="closeModal">收下</button>' +
     (S.tokens > 0 ? '<button class="btn gold" data-act="recruit">再招募 ×1</button>' : '') + '</div>';
   openModal(h);
@@ -838,7 +891,7 @@ function dispatch(i, kind) {
   if (n < 1) { toast('至少派遣 1 名士兵', 'bad'); return; }
   const heroId = $('#mhero').value || null;
   for (const k in troops) S.troops[k] -= troops[k];
-  const travel = Math.round((tileDist(i) * 4 + 6) / (1 + .1 * lvOf('tower'))) * 1000;
+  const travel = travelTime(i);
   const workTime = kind === 'gather' ? (15 + t.lv * 5) * 1000 : 12000;
   S.marches.push({ id: 'm' + now() + Math.floor(Math.random() * 999), tile: i, kind, troops, heroId, phase: 'out', tEnd: now() + travel, phaseTotal: travel, travel, workTime, loot: null });
   closeModal();
@@ -867,8 +920,9 @@ function claimQuest() {
   const q = QUESTS[S.quest];
   if (!q.check(S)) return;
   applyReward(q.reward);
+  S.frontier.coins += 15;
   S.quest++;
-  toast('📜 任务完成：' + q.name + ' · ' + rewardText(q.reward), 'gold');
+  toast('任务完成：' + q.name + ' · 霜币 +15', 'gold');
   if (S.quest >= QUESTS.length) {
     openModal('<div class="recruitflash"><span class="bigic">👑</span><div class="rname gold">第一章 · 冰原余生 完成！</div>' +
       '<div class="msub" style="margin-top:10px">你从一堆篝火起步，建立了冰原上最强大的避难所。<br>称号解锁：<b class="gold">冰原领主</b><br><br>世界仍在继续：扩张城市、收集英雄、征服更远的冰原。</div></div>' +
@@ -882,9 +936,18 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act;
+  chime(act === 'begin' ? 110 : 440, act === 'begin' ? 2 : .16);
   switch (act) {
+    case 'trail': trailAction(el.dataset); break;
+    case 'preview': previewGoods(el.dataset.id); break;
+    case 'market': marketAction(el.dataset); break;
+    case 'missionTab': M.guild = el.dataset.id==='guild'; renderAll(); break;
+    case 'contract': collectContract(Number(el.dataset.id)); break;
+    case 'begin': $('#intro').hidden = true; startHook(); break;
+    case 'forecast': openForecast(); break;
+    case 'prepare': prepareWeather(el.dataset.plan); break;
     case 'nav': S.view = el.dataset.view; renderAll(); break;
-    case 'gotoQuests': S.view = 'quests'; renderAll(); break;
+    case 'gotoQuests': M.guild = S.quest>=QUESTS.length; S.view = 'quests'; renderAll(); break;
     case 'settings': resetArmed = false; openSettings(); break;
     case 'closeModal': closeModal(); break;
     case 'backdrop': if (e.target === el) closeModal(); break;
@@ -909,6 +972,11 @@ document.addEventListener('click', e => {
       closeModal(); renderAll(); save();
       break;
     }
+    case 'inspectHero':
+      M.hero = el.dataset.id;
+      renderAll();
+      $('.candidate[aria-pressed=true]').focus({preventScroll:true});
+      break;
     case 'recruit': doRecruit(); break;
     case 'heroUp': {
       const h = heroById(el.dataset.id);
@@ -920,6 +988,7 @@ document.addEventListener('click', e => {
       renderAll(); save();
       break;
     }
+    case 'filterMap': M.filter = el.dataset.filter; renderAll(); break;
     case 'tile': openTile(Number(el.dataset.i)); break;
     case 'marchOpen': openMarch(Number(el.dataset.i), el.dataset.kind); break;
     case 'fillAll': {
@@ -963,14 +1032,23 @@ function startHook() {
   wrap.hidden = false;
   const cv = $('#hookcv');
   const ctx = cv.getContext('2d');
-  const resize = () => { cv.width = innerWidth; cv.height = innerHeight; };
+  const resize = () => {
+    for (const item of [...(H.wolves || []), ...(H.shots || [])]) {
+      item.x *= innerWidth / cv.width;
+      item.y *= innerHeight / cv.height;
+    }
+    cv.width = innerWidth;
+    cv.height = innerHeight;
+  };
+  const listeners = new AbortController();
+  H.listeners = listeners;
   resize();
-  window.addEventListener('resize', resize);
+  window.addEventListener('resize', resize, { signal: listeners.signal });
   Object.assign(H, {
     on: true, t: 35, hp: 12, kills: 0, wolves: [], shots: [], parts: [],
     spawnT: 0, last: performance.now(), flash: 0, over: false,
   });
-  const fire = () => ({ x: Math.min(110, cv.width * .18), y: cv.height * .62 });
+  const fire = () => ({ x: Math.max(55, cv.width * .1), y: cv.height * .59 });
 
   cv.addEventListener('pointerdown', ev => {
     if (H.over) return;
@@ -978,9 +1056,9 @@ function startHook() {
     const dx = ev.clientX - f.x, dy = ev.clientY - f.y;
     const len = Math.hypot(dx, dy) || 1;
     H.shots.push({ x: f.x, y: f.y, vx: dx / len * 640, vy: dy / len * 640 });
-  });
+  }, { signal: listeners.signal });
   window.addEventListener('keydown', ev => {
-    if (!H.on || H.over || ev.code !== 'Space') return;
+    if (!H.on || H.over || ev.code !== 'Space' || ev.target.closest('button')) return;
     ev.preventDefault();
     const f = fire();
     let best = null, bd = 1e9;
@@ -989,7 +1067,7 @@ function startHook() {
       const dx = best.x - f.x, dy = best.y - f.y, len = Math.hypot(dx, dy) || 1;
       H.shots.push({ x: f.x, y: f.y, vx: dx / len * 640, vy: dy / len * 640 });
     }
-  });
+  }, { signal: listeners.signal });
 
   function frame(ts) {
     if (!H.on) return;
@@ -1001,7 +1079,7 @@ function startHook() {
       H.spawnT -= dt;
       if (H.spawnT <= 0) {
         H.spawnT = Math.max(.8, 1.6 - (35 - H.t) * .022);
-        H.wolves.push({ x: W + 30, y: Hh * (.35 + Math.random() * .45), v: 40 + Math.random() * 35 + (35 - H.t) * 1.2, wob: Math.random() * 6.28 });
+        H.wolves.push({ x: W + 30, y: Hh * (.53 + Math.random() * .29), v: 40 + Math.random() * 35 + (35 - H.t) * 1.2, wob: Math.random() * 6.28 });
       }
       for (const w of H.wolves) { w.x -= w.v * dt; w.wob += dt * 8; }
       for (const s of H.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
@@ -1010,7 +1088,7 @@ function startHook() {
         for (const w of H.wolves) {
           if (w.dead) continue;
           if (Math.hypot(s.x - w.x, s.y - w.y) < 34) {
-            w.dead = true; H.kills++;
+            w.dead = true; H.kills++; chime(164);
             for (let i = 0; i < 8; i++) H.parts.push({ x: w.x, y: w.y, vx: (Math.random() - .5) * 160, vy: (Math.random() - .5) * 160, t: .5 });
             break;
           }
@@ -1027,29 +1105,19 @@ function startHook() {
       if (H.t <= 0 || H.hp <= 0) endHook();
     }
     // draw
-    const g = ctx.createLinearGradient(0, 0, 0, Hh);
-    g.addColorStop(0, '#0a1428'); g.addColorStop(.7, '#0e1c33'); g.addColorStop(1, '#16283f');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, Hh);
-    ctx.fillStyle = 'rgba(220,235,255,.08)';
-    ctx.fillRect(0, Hh * .8, W, Hh * .2);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '46px serif';
-    ctx.shadowColor = 'rgba(255,140,50,.9)'; ctx.shadowBlur = 30 + Math.sin(ts / 180) * 8;
-    ctx.fillText('🔥', f.x, f.y);
-    ctx.shadowBlur = 0;
-    ctx.font = '26px serif';
-    ctx.fillText('🏕️', f.x - 46, f.y + 26);
-    ctx.font = '30px serif';
-    for (const w of H.wolves) ctx.fillText('🐺', w.x, w.y + Math.sin(w.wob) * 3);
+    ctx.clearRect(0, 0, W, Hh);
+    paintCamp(ctx, f, ts);
+    for (const w of H.wolves) paintWolf(ctx, w);
     ctx.fillStyle = '#ffd166';
     for (const s of H.shots) { ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, 6.28); ctx.fill(); }
     ctx.fillStyle = 'rgba(255,160,80,.8)';
     for (const p of H.parts) { ctx.fillRect(p.x, p.y, 3, 3); }
     if (H.flash > 0) { ctx.fillStyle = 'rgba(255,60,60,' + H.flash * .5 + ')'; ctx.fillRect(0, 0, W, Hh); }
-    $('#hooktime').textContent = '🌙 ' + Math.max(0, Math.ceil(H.t)) + 's';
-    $('#hookhp').textContent = '🔥 ' + '❤'.repeat(Math.max(0, H.hp));
-    $('#hookkills').textContent = '🐺 击退 ' + H.kills;
-    requestAnimationFrame(frame);
+    $('#hooktime').textContent = '黎明  00:' + String(Math.max(0, Math.ceil(H.t))).padStart(2,'0');
+    $('#hookhp').textContent = '篝火  ' + Math.max(0, H.hp) + ' / 12';
+    $('#hookkills').textContent = '击退  ' + H.kills;
+    if (!H.over) requestAnimationFrame(frame);
+    else listeners.abort();
   }
   requestAnimationFrame(frame);
 }
@@ -1068,29 +1136,32 @@ function endHook() {
 }
 
 function finishHook(skipped) {
+  H.listeners?.abort();
   if (!skipped && H.result) {
     S.survivors = Math.min(survivorCap(), H.result.rescued);
     gainRes({ wood: 150 + H.result.kills * 15, food: 120 + H.result.kills * 12 });
   }
   S.hookDone = true;
+  $('#intro').hidden = true;
+  $('#app').hidden = false;
+  $('#topbar').append(controls);
   H.on = false;
   $('#hook').hidden = true;
   $('#hookresult').hidden = true;
   save();
   renderAll();
-  toast('🔥 熔炉已点燃。完成主线任务，壮大你的避难所！', 'gold');
+  toast('熔炉已点燃，避难所建立', 'gold');
 }
 
 /* ================= 启动 ================= */
 function makeSnow() {
   const box = $('#snow');
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < 115; i++) {
     const f = document.createElement('span');
-    f.className = 'flake';
-    f.textContent = Math.random() < .5 ? '❄' : '•';
+    f.className = i < 25 ? 'ember' : 'flake';
     f.style.left = Math.random() * 100 + 'vw';
-    f.style.fontSize = (6 + Math.random() * 10) + 'px';
-    f.style.animationDuration = (7 + Math.random() * 12) + 's';
+    f.style.width = (1 + Math.random() ** 3 * 4) + 'px';
+    f.style.animationDuration = (4 + Math.random() * 11) + 's';
     f.style.animationDelay = (-Math.random() * 15) + 's';
     box.appendChild(f);
   }
@@ -1099,12 +1170,15 @@ function makeSnow() {
 function init() {
   S = load() || newGame();
   makeSnow();
-  if (S.hookDone) applyOffline();
-  renderAll();
-  setInterval(() => { logicTick(1); renderAll(); }, 1000);
+  if (S.hookDone) {
+    $('#app').hidden = false;
+    $('#topbar').append(controls);
+    applyOffline();
+    renderAll();
+  } else $('#intro').hidden = false;
+  setInterval(() => { if (S.hookDone) { logicTick(1); renderAll(); } }, 1000);
   setInterval(save, 5000);
   window.addEventListener('beforeunload', save);
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
-  if (!S.hookDone) startHook();
 }
 init();
