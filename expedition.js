@@ -61,7 +61,7 @@ function drawFork(r, reroll=false) {
 function startTrail(zone, hard) {
   const f = S.frontier;
   if (f.run || !regions[zone] || !routeUnlocked(zone) || (hard && !f.wins[zone])) return;
-  const max = 12 + Math.min(3,Math.floor(f.journal.length/2)) + Math.min(2,Math.floor(furnaceLv()/2)) - (hard?4:0);
+  const max = 12 + Math.min(3,Math.floor(f.journal.length/2)) + Math.min(2,Math.floor(furnaceLv()/2)) + science('camp') - (hard?4:0);
   const r = f.run = { zone, hard, hp:max, max, step:0, coins:0, rescue:0, clue:0, perks:[], offers:[], items:0, restUntil:0, log:'队伍整装出发。救援或线索达到 3 可解锁特殊结局。' };
   f.result = null;
   drawFork(r);
@@ -110,7 +110,7 @@ function settleTrail(outcome, ending=0) {
     applyReward({xp:40*(r.zone+1),survivors:r.rescue});
   }
   f.coins += coins;
-  f.result = { outcome, ending, fresh, coins, zone:r.zone, step:r.step, hard:r.hard };
+  f.result = { outcome, ending, fresh, coins, zone:r.zone, step:r.step, hard:r.hard, dispatch:r.dispatch };
   f.run = null;
   chime(win?523:147,1.6);
 }
@@ -188,6 +188,7 @@ function renderRun(r) {
   return `<div class="crossing"><section class="trail-art" style="--scene:url(assets/${end?'beacon':zone.art}.webp)"><small>${r.hard?'极夜':'常规'}　/　行程 ${r.step} / ${zone.length}</small><h3>${zone.name}</h3><div class="milestones">${Array.from({length:zone.length},(_,i)=>`<i class="${i<r.step?'passed':''}"></i>`).join('')}</div><p>${r.log}</p></section>
     <section class="decisions"><div class="gauges"><span>体力 <b>${r.hp}/${maxEnergy(r)}</b></span><span>霜币 <b>${r.coins}</b></span><span>救援 <b>${r.rescue}</b></span><span>线索 <b>${r.clue}</b></span></div>
     <div class="vital"><i style="width:${100*r.hp/maxEnergy(r)}%"></i></div>
+    ${radioScene(r)}
     ${r.relay?'<button class="relay-link" data-act="trail" data-op="relay">修复电报站　·　线索 +1，体力 +2　›</button>':''}
     <h3>${end?'终点 · 选择结局':r.offers.length?'补给营地 · 选择一件装备':'下一站'}</h3>${choices}
     ${r.perks.length?`<p class="loadout">${r.perks.map(k=>perks[k][0]).join('　·　')}</p>`:''}
@@ -199,6 +200,7 @@ function renderOutcome(result) {
   const zone=regions[result.zone], win=result.outcome==='win';
   const [title,text]=win ? zone.endings[result.ending] : result.outcome==='lost' ? ['风雪折返','体力耗尽，搜救队带回了四分之一的霜币。'] : ['平安归来','队伍带着沿途的全部霜币回到了避难所。'];
   return `<section class="homecoming" style="--scene:url(assets/${win?'beacon':'storm'}.webp)"><small>${zone.name}　/　第 ${result.step} 站${result.fresh?'　·　新结局':''}</small><h3>${title}</h3><p>${text}</p>
+    ${win?radioScene(result,true):''}
     <strong>霜币 +${result.coins}${win?`　英雄经验 +${40*(result.zone+1)}`:''}</strong>
     <div class="depart"><button class="btn gold" data-act="trail" data-op="again">选择路线</button><button class="btn ghost" data-act="nav" data-view="store">前往商会</button></div></section>`;
 }

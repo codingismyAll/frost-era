@@ -29,6 +29,7 @@ function tickWeather(dt) {
   const production = $('#production');
   if (production) production.innerHTML = productionRows(S.slots[production.dataset.slot]);
   if (w.phase === 'clear') {
+    changeMood(w.plan ? 4 : -6);
     progressContract('weather');
     const plan = relief[w.plan];
     if (plan) applyReward(plan.reward);
@@ -138,6 +139,7 @@ function paintCity(ts) {
   }
   const ctx = cityCanvas.getContext('2d');
   ctx.clearRect(0, 0, width, height);
+  drawSky(ctx,ts,width,height,intensity);
   ctx.save();
   ctx.translate((width-side)/2, (height-side)*.19);
   ctx.scale(side/680, side/680);
@@ -154,23 +156,11 @@ function paintCity(ts) {
       10 + age*32, `rgba(42,51,60,${.35*(1-age)})`);
   }
   ctx.globalCompositeOperation = 'lighter';
-  const heat = S.weather.plan === 'heat' ? 1.5 : 1;
+  const heat = (S.weather?.plan === 'heat' ? 1.5 : 1) + (furnaceLv()-1)*.07;
   glow(347,134,heat*(33+3*Math.sin(ts/195)),'#ff6900ab');
   glow(358,282,heat*(35+3*Math.cos(ts/216)),'#ff680076');
   ctx.globalCompositeOperation = 'source-over';
-  streets.forEach(([x,y,x2,y2],i) => {
-    const t = (ts/(22000+i*1800)+i*.37)%1;
-    const p = i%2 ? t : 1-t;
-    x += (x2-x)*p;
-    y += (y2-y)*p + Math.sin(ts/105+i)*.4;
-    ctx.fillStyle = '#101b28';
-    ctx.beginPath();
-    ctx.ellipse(x,y,1.5,3.3,0,0,2*Math.PI);
-    ctx.fill();
-    glow(x+2,y,6,'#ff9920a6');
-    ctx.fillStyle = '#ffdf91';
-    ctx.fillRect(x+1.5,y-1,1.4,1.6);
-  });
+  paintResidents(ctx,ts,glow);
   ctx.restore();
 
   ctx.fillStyle = `rgba(138,188,219,${intensity*.21})`;

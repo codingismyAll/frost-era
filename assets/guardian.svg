@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 360">
+  <defs>
+    <linearGradient id="metal" x2=".25" y2="1"><stop stop-color="#d6ffff"/><stop offset=".2" stop-color="#6bb5c8"/><stop offset=".48" stop-color="#294c67"/><stop offset=".7" stop-color="#102b43"/><stop offset="1" stop-color="#071829"/></linearGradient>
+    <linearGradient id="ice" x2="1" y2=".4"><stop stop-color="#1b587c"/><stop offset=".5" stop-color="#65dcff"/><stop offset="1" stop-color="#efffff"/></linearGradient>
+    <filter id="glow" x="-120%" y="-120%" width="340%" height="340%"><feGaussianBlur stdDeviation="5"/></filter>
+    <g id="side" stroke-linejoin="round">
+      <path fill="#071727" d="M220 111 151 96 149 165 101 159 28 250 0 355H220Z"/>
+      <path fill="url(#metal)" stroke="#8dbfd2" d="M180 104 133 78 85 12 96 88 149 147Z"/>
+      <path fill="#152b44" d="M164 122 103 82 85 12 128 95Z"/>
+      <path fill="url(#ice)" d="M83 14 128 74 171 98 131 85Z"/>
+      <path fill="#142b41" stroke="#6b9ab0" d="m179 176-71-37-45-60 9 78 56 61 67 19Z"/>
+      <path fill="url(#metal)" d="M220 89 186 38 175 84 142 106 167 166 140 225 192 279 220 273Z"/>
+      <path fill="#102037" d="M220 170 151 138 174 169 162 213 220 252Z"/>
+      <path fill="#477693" d="M148 121 191 107 216 133 203 169 163 142Z"/>
+      <path fill="#9ed9e9" d="M148 121 189 113 212 132 192 100Z"/>
+      <path fill="#65eaff" filter="url(#glow)" d="M161 153 206 174 192 185 175 177Z"/>
+      <path fill="#dcffff" d="M166 158 204 174 191 177 178 172Z"/>
+      <path fill="url(#metal)" stroke="#5593ac" d="m162 170 20 30 25 16 13 50-41-25-24-30Z"/>
+      <path fill="#142338" d="m181 209 25 18 6 27Z"/>
+      <path fill="url(#metal)" stroke="#82c5de" d="m172 202-69-32-51-56 9 66-46 41 81 6 42 57 54-1Z"/>
+      <path fill="#23435b" d="M15 221 97 189 150 215 96 227Z"/>
+      <path fill="#92d9ea" d="m15 221 48-43-11-64 27 69Z"/>
+      <path fill="url(#metal)" d="m104 222-57 13-31 59 79-30 61 82 23-58Z"/>
+      <path fill="#142d44" stroke="#457492" d="M12 325 96 265 151 322 220 292V360H0Z"/>
+      <path fill="none" stroke="#80def6" stroke-width="2" d="m44 251 49-16 42 42-14-3-11-19-21-9-25 12"/>
+      <path fill="url(#metal)" d="m220 308-85-44 20 37 65 43Z"/>
+      <path fill="#adf6ff" d="M220 314 161 289 191 309Z"/>
+    </g>
+  </defs>
+  <use href="#side"/><use href="#side" transform="translate(440) scale(-1 1)"/>
+  <path fill="#194260" stroke="#bddfea" d="m220 9-32 91 32 96 32-96Z"/>
+  <path fill="url(#ice)" d="m220 9-32 91 32 40Z"/>
+  <path fill="#92cee4" d="m220 9 9 88 23 3Z"/>
+  <path fill="#71faff" filter="url(#glow)" d="m220 65-16 42 16 44 16-44Z"/>
+  <path fill="#e8ffff" d="m220 69-9 35 9 28 9-28Z"/>
+  <path fill="url(#metal)" d="m220 170-21 40 21 48 21-48Z"/>
+  <path fill="#81ebff" filter="url(#glow)" d="m220 263-25 38 25 43 25-43Z"/>
+  <path fill="url(#ice)" stroke="#c4ffff" stroke-width="2" d="m220 268-19 33 19 32 19-32Z"/>
+</svg>

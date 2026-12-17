@@ -31,6 +31,8 @@ function renown() { return S.frontier.contracts.reduce((total,c)=>total+c.done,0
 function quota(i) { return (1+S.frontier.contracts[i].done%3) * (i===2 ? 5 : 1); }
 function contractReady() { return S.frontier.contracts.some((c,i)=>c.progress>=quota(i)); }
 function progressContract(event) {
+  dailyEvent(event);
+  civicProgress(event);
   const i = commissions.findIndex(c=>c.events.includes(event));
   if (i<0) return;
   const c = S.frontier.contracts[i];
@@ -81,9 +83,9 @@ function renderStore() {
     </button>`;
   }).join('');
   return `<section class="frontier market"><header><h2>北境商会</h2>${wallet()}</header>
-    <div class="switches">${Object.entries({fashion:'英雄时装',supplies:'物资补给',owned:'我的衣橱'}).map(([id,name])=>`<button data-act="market" data-op="tab" data-id="${id}" aria-pressed="${tab===id}">${name}</button>`).join('')}</div>
-    <div class="shelves">${cards || '<p>衣橱还是空的。<button class="gold" data-act="market" data-op="tab" data-id="fashion">浏览时装</button></p>'}</div>
-    <div class="market-foot"><span>${tab==='supplies'?'补给直接加入库存':'时装仅改变外观，不解锁英雄或增加属性'}</span><button data-act="nav" data-view="expedition">远征赚霜币 ›</button></div></section>`;
+    <div class="switches">${Object.entries({fashion:'英雄时装',city:'城建外观',supplies:'物资补给',owned:'我的衣橱'}).map(([id,name])=>`<button data-act="market" data-op="tab" data-id="${id}" aria-pressed="${tab===id}">${name}</button>`).join('')}</div>
+    ${tab==='city'?renderThemes():`<div class="shelves">${cards || '<p>衣橱还是空的。<button class="gold" data-act="market" data-op="tab" data-id="fashion">浏览时装</button></p>'}</div>`}
+    <div class="market-foot"><span>${tab==='supplies'?'补给直接加入库存':tab==='city'?'城市主题与建筑装饰可同时使用':'时装仅改变外观，不解锁英雄或增加属性'}</span><button data-act="nav" data-view="expedition">远征赚霜币 ›</button></div></section>`;
 }
 
 function previewGoods(id, original=false) {

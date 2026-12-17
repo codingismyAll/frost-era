@@ -1,0 +1,54 @@
+.skylight { position:absolute; inset:0; pointer-events:none; mix-blend-mode:normal; }
+.phase0 { background:linear-gradient(155deg,#ffbe6c44,transparent 58%,#1d36582e); }
+.phase1 { background:#ffffef18; mix-blend-mode:screen; }
+.phase2 { background:linear-gradient(215deg,#ee733b66,#5c334535 52%,#2b184a66); }
+.phase3 { background:radial-gradient(ellipse at 50% 46%,transparent 4%,#071e477d 46%,#020d26b5); }
+.city-clock { position:absolute; top:10px; right:3%; text-align:right; background:#071721ed; border-right:2px solid var(--gold); padding:9px 14px; font-size:14px; }
+.city-clock small,.civic-row small,.research small { display:block; margin-top:4px; color:#bdd0dc; font-size:12px; line-height:1.55; }
+.city-clock small,.story-page>small { color:var(--gold); }
+#app[data-view=civ] #view { width:min(100%,1030px); }
+.civ-page { padding:16px 0 36px; }
+.civ-banner { background:linear-gradient(90deg,#061721ed,transparent 90%),url(assets/beacon.webp) center 48%/cover; min-height:180px; display:flex; flex-direction:column; justify-content:center; padding:24px 4%; font-size:14px; text-shadow:0 1px 5px #000; }
+.civ-banner small { color:#ffda97; font-size:13px; }
+.civ-banner h2 { margin:7px 0 14px; font-size:32px; }
+.civ-tabs { display:flex; background:#07171fcc; border-bottom:1px solid #c6e4f333; }
+.civ-tabs button { flex:1; padding:14px 0; color:#bbcfdb; font-size:15px; }
+.civ-tabs [aria-pressed=true] { color:var(--gold); box-shadow:inset 0 -2px var(--gold); background:#ffd69110; }
+.civ-columns,.research { display:grid; grid-template-columns:1.2fr 1fr; gap:40px; }
+.civ-page h3 { margin:24px 0 12px; font-size:18px; color:#ffe1ac; }
+.civ-page p,.story-page p { color:#d2e2eb; margin:12px 0; line-height:1.85; font-size:14px; }
+.civ-page progress { width:100%; height:8px; accent-color:#86d6c1; }
+.civic-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:14px 0; border-bottom:1px solid var(--line); font-size:14px; }
+.civic-row button,.research button,.civ-hero button { min-height:35px; border-radius:4px; flex-shrink:0; }
+.research { grid-template-columns:repeat(3,1fr); gap:20px; text-align:center; }
+.research article { padding:15px 6px; background:#143040b8; border:1px solid #92c9cf45; position:relative; }
+.research article+article { margin-top:20px; }
+.research article+article:before { content:''; position:absolute; top:-21px; height:20px; left:50%; border-left:1px solid #dfbb7d; }
+.research img { display:block; width:29px; margin:0 auto 10px; filter:invert(85%) sepia(51%) saturate(403%); }
+.research button { margin-top:12px; }
+.civ-hero { display:flex; gap:10px; }
+.civ-hero button { flex:1; }
+.modal:has(.story-page) { position:relative; border-radius:6px; background:#081924; }
+.modal:has(.story-page) .mclose { position:absolute; top:8px; right:8px; z-index:1; background:#071723cc; padding:8px; border-radius:50%; }
+.story-page img.portrait,.site-image { width:calc(100% + 36px); height:clamp(145px,27dvh,265px); margin:-18px -18px 14px; object-position:50% 23%; }
+.site-image { background:url(assets/pass.webp) center/cover; }
+.story-page h3 { margin-top:6px; font-size:20px; }
+.wtile.landmark span { background:#764418; border:2px solid #ffd588; box-shadow:0 0 12px #ff9b43; }
+.field-log .civic-row { margin-bottom:8px; }
+@media(max-width:680px) {
+  .civ-page { padding-top:5px; }
+  .civ-banner { min-height:136px; padding:18px; font-size:13px; }
+  .civ-banner h2 { font-size:26px; }
+  .civ-columns,.research { grid-template-columns:1fr; gap:0; }
+  .research section { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .research h3 { grid-column:1/-1; margin:10px 0 0; font-size:15px; }
+  .research article { font-size:13px; padding:10px 2px; }
+  .research article+article { margin:0; }
+  .research article+article:before { top:50%; width:10px; height:0; left:-11px; border-top:1px solid #dfbb7d; }
+  .civ-tabs button { font-size:13px; }
+  .city-clock { top:6px; right:10px; font-size:12px; padding:5px 8px; }
+  .city-clock small { font-size:11px; margin-top:1px; }
+  .wlegend button,.navbtn span { font-size:12px; }
+}
+@media(max-width:370px) { #forecast img { display:none; } }
+@media(max-height:720px) { .city-map { min-height:500px; } }

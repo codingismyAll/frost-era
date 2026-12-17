@@ -63,6 +63,7 @@ const QUESTS = [
   { name: '任意英雄达到 3 级', icon: '🦸', check: s => s.heroes.some(h => h.lv >= 3), reward: { tokens: 2, survivors: 10 } },
   { name: '熔炉之心升至 4 级', icon: '🔥', check: s => lvOf('furnace') >= 4, reward: { res: { food: 800, wood: 800, iron: 300 } } },
   { name: '击败 5 级野兽', icon: '🐉', check: s => !!s.stats.beastLv[5], reward: { tokens: 3, xp: 500 } },
+  ...realmQuests,
 ];
 
 /* ================= 状态 ================= */
@@ -103,7 +104,7 @@ function newGame() {
     troops: { shield: 0, archer: 0, gunner: 0 },
     wounded: { shield: 0, archer: 0, gunner: 0 },
     heroes: [], marches: [], world: genWorld(),
-    quest: 0,
+    quest: 0, civ: newCiv(), realm: newRealm(), legends:newLegends(),
     stats: { kills: 0, gathers: 0, rescued: 0, trained: 0, recruits: 0, beastLv: {} },
     workshopProg: 0, reports: [], lastSeen: now(), weather: newWeather(), frontier: newFrontier(),
   };
@@ -116,9 +117,7 @@ function load() {
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || d.v !== 1) return null;
-    const fresh = newGame();
-    d.frontier = Object.assign(fresh.frontier, d.frontier);
-    return Object.assign(fresh, d);
+    return migrateSave(d);
   } catch (e) { return null; }
 }
 
@@ -149,24 +148,24 @@ function furnaceLv() { return lvOf('furnace'); }
 function totalTroops() { return S.troops.shield + S.troops.archer + S.troops.gunner; }
 function totalWounded() { return S.wounded.shield + S.wounded.archer + S.wounded.gunner; }
 function survivorCap() { return 12 + lvOf('house') * 10; }
-function storageCap() { return 1500 + lvOf('warehouse') * 2500; }
+function storageCap() { return 1500 + lvOf('warehouse') * 2500 + science('vault')*500 + (wonderBuilt(1)?3000:0); }
 function hospCap() { const l = lvOf('hospital'); return l > 0 ? 40 + l * 40 : 0; }
-function revealR() { return 1 + lvOf('tower'); }
+function revealR() { return 1 + lvOf('tower') + science('survey'); }
 function maxMarches() { const t = lvOf('tower'); return 1 + (t >= 3 ? 1 : 0) + (t >= 6 ? 1 : 0); }
 function tileDist(i) { return Math.max(Math.abs(i % 9 - 4), Math.abs(Math.floor(i / 9) - 4)); }
 function revealed(i) { return tileDist(i) <= revealR(); }
 function heroById(id) { return S.heroes.find(h => h.id === id); }
 function heroDef(id) { return HEROES.find(h => h.id === id); }
-function heroAtkPct(h) { const d = heroDef(h.id); return d.atk + 4 * (h.lv - 1); }
-function heroDefPct(h) { const d = heroDef(h.id); return d.def + 3 * (h.lv - 1); }
-function heroCarryPct(h) { const d = heroDef(h.id); return d.hp + 2 * (h.lv - 1); }
+function heroAtkPct(h) { const d = heroDef(h.id); return d.atk + 4 * (h.lv - 1) + legendBonus(h.id,'atk'); }
+function heroDefPct(h) { const d = heroDef(h.id); return d.def + 3 * (h.lv - 1) + gearLevel(h.id,'coat')*3 + legendBonus(h.id,'def'); }
+function heroCarryPct(h) { const d = heroDef(h.id); return d.hp + 2 * (h.lv - 1) + gearLevel(h.id,'pack')*10 + legendBonus(h.id,'carry'); }
 
 function costFor(b, target) {
   const out = {};
   for (const k in BUILDINGS[b].baseCost) out[k] = Math.ceil(BUILDINGS[b].baseCost[k] * Math.pow(1.7, target - 1));
   return out;
 }
-function timeFor(b, target) { return Math.min(600, Math.round(BUILDINGS[b].baseTime * Math.pow(1.55, target - 1))) * 1000; }
+function timeFor(b, target) { return Math.round(Math.min(600, Math.round(BUILDINGS[b].baseTime * Math.pow(1.55, target - 1))) * 1000 * (1-.05*science('works')-.04*talent('builder'))); }
 function canPay(cost) { return Object.keys(cost).every(k => S.res[k] >= cost[k]); }
 function pay(cost) { for (const k in cost) S.res[k] -= cost[k]; }
 function gainRes(g) {
@@ -202,7 +201,7 @@ function prodPerMin(b, lv, rate = weatherRate()) {
   const out = {};
   const def = BUILDINGS[b];
   if (!def.prod) return out;
-  for (const k in def.prod) out[k] = def.prod[k] * lv * (1 + .05 * (furnaceLv() - 1)) * rate;
+  for (const k in def.prod) out[k] = def.prod[k] * lv * (1 + .05 * (furnaceLv() - 1)) * rate * civicRate();
   return out;
 }
 
@@ -346,6 +345,7 @@ function tickQueues(t) {
 let respawnT = 0;
 function logicTick(dt) {
   const t = now();
+  tickRealm(dt,false);
   const cap = storageCap();
   const rate = document.hidden ? 1 : weatherRate();
   for (const slot of S.slots) {
@@ -378,8 +378,10 @@ function logicTick(dt) {
 
 function applyOffline() {
   const dt = Math.min(7200, Math.max(0, (now() - S.lastSeen) / 1000));
+  settleCaravans();
   if (dt < 15) return;
   const before = { ...S.res };
+  tickRealm(dt,true);
   const cap = storageCap();
   for (const slot of S.slots) {
     if (!slot) continue;
@@ -411,7 +413,7 @@ function renderQuestChip() {
   const el = $('#questchip');
   if (S.quest >= QUESTS.length) {
     el.className = '';
-    el.innerHTML = '<span class="qtag">👑 冰原领主</span><span class="qtxt">第一章已完成，冰原任你驰骋</span>';
+    el.innerHTML = '<span class="qtag">北境盟主</span><span class="qtxt">四章已完成 · 查看公会委托</span>';
     return;
   }
   const q = QUESTS[S.quest];
@@ -438,10 +440,11 @@ function buildingCardInfo(slot) {
   return '';
 }
 
-const plots = [[50,45],[22,51],[78,51],[32,73],[68,73],[35,18],[14,25],[86,25],[50,88],[12,85],[88,85],[65,18]];
+const plots = [[50,45],[22,55],[78,55],[32,73],[68,73],[35,27],[14,35],[86,35],[50,88],[12,85],[88,85],[65,27]];
 function renderCity() {
   const fl = furnaceLv();
   let h = '<div class="city-map"><button id="forecast" data-act="forecast" aria-haspopup="dialog"></button>';
+  h += cityClock()+`<button class="panorama" data-act="panorama" aria-pressed="${!!M.panorama}">${trailIcon('mountain')}${M.panorama?'返回城建':'观景'}</button>`;
   S.slots.forEach((slot, i) => {
     const pos = `style="left:${plots[i][0]}%;top:${plots[i][1]}%" data-act="slot" data-i="${i}"`;
     if (SLOT_UNLOCK[i] > fl) {
@@ -456,7 +459,7 @@ function renderCity() {
     const b = upgHere && !slot ? S.upg.b : slot.b;
     const lv = slot ? slot.lv : 0;
     const def = BUILDINGS[b];
-    h += `<button class="plot ${b}" ${pos} title="${slot ? buildingCardInfo(slot) : '建造中'}">${def.name} <b>${lv || ''}</b>`;
+    h += `<button class="plot ${b}" ${pos} title="${slot ? buildingCardInfo(slot) : '建造中'}">${districtArt(b,lv,upgHere)}${def.name} <b>${lv || ''}</b>`;
     if (upgHere) {
       const pct = Math.min(100, (1 - (S.upg.end - now()) / S.upg.total) * 100);
       h += '<div class="pbar fire"><i style="width:' + pct + '%"></i></div>';
@@ -486,7 +489,7 @@ function tileName(t) {
   return t.type === 'res' ? RES[t.rk].name : t.type === 'beast' ? BEASTS[t.lv].name : terrainNames[t.type];
 }
 function travelTime(i) {
-  return Math.round((tileDist(i) * 4 + 6) / (1 + .1 * lvOf('tower'))) * 1000;
+  return Math.round((tileDist(i) * 4 + 6) / (1 + .1 * lvOf('tower'))) * 1000 * (1-.05*science('sled')-.04*talent('guide'));
 }
 
 function mapRoute(m) {
@@ -497,12 +500,19 @@ function mapRoute(m) {
 }
 
 function renderWorld() {
+  return realmNavigation() + ({land:renderLand, diplomacy:renderDiplomacy, wonders:renderWonders,trial:renderTrial}[S.realm.tab] || renderWilds)();
+}
+function renderWilds() {
   const filter = M.filter || 'all';
   const counts = { res:0, beast:0, ruin:0 };
   const nearby = [];
   let h = '<div id="worldwrap"><section class="atlas"><header><h2>北境荒原</h2><span>视野半径　' + Math.min(revealR(),4) + ' 格</span></header><div class="wgrid">';
   S.world.forEach((t, i) => {
     if (!revealed(i)) { h += `<button class="wtile fog" data-act="tile" data-i="${i}" title="迷雾 · 升级瞭望塔" tabindex="-1"></button>`; return; }
+    if (filter === 'sites' && uncharted(i)) {
+      h += `<button class="wtile landmark" data-act="civic" data-op="site" data-id="${i}" title="${civicSites[i][0]}"><span>${trailIcon('sparkles')}</span></button>`;
+      return;
+    }
     if (t.type in counts) counts[t.type]++;
     const busy = S.marches.some(m => m.tile === i);
     const visible = filter === 'all' || filter === t.type || t.type === 'city' || busy;
@@ -515,7 +525,8 @@ function renderWorld() {
   for (const key of ['all', 'res', 'beast', 'ruin']) {
     h += `<button data-act="filterMap" data-filter="${key}" aria-pressed="${filter === key}">${key === 'all' ? '全部' : terrainNames[key]+' '+counts[key]}</button>`;
   }
-  h += '</div></section><section class="field-log">';
+  h += `<button data-act="filterMap" data-filter="sites" aria-pressed="${filter==='sites'}">遗址 ${visibleSites().length}</button></div></section><section class="field-log">`;
+  if(filter==='sites') h += siteList();
 
   h += `<header><h2>行军队列</h2><span>${S.marches.length} / ${maxMarches()}</span></header><div class="panel">`;
   if (!S.marches.length) h += '<div class="dim standby"><img src="assets/compass.svg" alt="">部队待命</div>';
@@ -569,7 +580,7 @@ function renderHeroes() {
       ${portrait(hero)}<b>${hero.rar}</b><span>${hero.name.split('·')[1]}${member ? ' · '+member.lv : ''}</span></button>`;
   }).join('');
   return `<div class="gallery">
-    <section class="featured ${d.rar}">${portrait(d)}
+    <section class="featured ${d.rar}">${portrait(d)}<canvas class="living-portrait" aria-hidden="true"></canvas>
       <div class="identity"><b>${d.rar}　${role}</b><h2>${name}</h2>
       <span>${owned ? '已入队　Lv.'+stats.lv : '未招募　·　初始属性'}</span></div>
       ${skins[d.id] ? `<button class="wardrobe" data-act="preview" data-id="${d.id}">${S.frontier.equipped[d.id] ? skins[d.id].name : '试装'}</button>` : ''}
@@ -578,6 +589,8 @@ function renderHeroes() {
       <header><h2>北境英雄</h2><span>已招募　${S.heroes.length} / ${HEROES.length}</span></header>
       <div class="roster">${roster}</div>
       <div class="bonuses"><span>攻击<b>+${heroAtkPct(stats)}%</b></span><span>减伤<b>+${heroDefPct(stats)}%</b></span><span>负重<b>+${heroCarryPct(stats)}%</b></span></div>
+      ${heroChronicle(d,owned)}
+      ${owned?heroAscension(d.id):''}
       ${owned ? `<div class="roster-action"><span>英雄经验　${fmt(S.xp)}</span><button class="btn" data-act="heroUp" data-id="${d.id}" ${S.xp < cost ? 'disabled' : ''}>升级 · ${cost} 经验</button></div>` : ''}
       <div class="roster-action"><span>${altar ? `招募令　${S.tokens}<small>重复英雄转化为经验</small>` : '熔炉 2 级解锁英雄祭坛'}</span>
       ${altar ? `<button class="btn gold" data-act="recruit" ${S.tokens ? '' : 'disabled'}>随机招募 ×1</button>` : '<button class="btn gold" data-act="nav" data-view="city">前往城市</button>'}</div>
@@ -585,38 +598,48 @@ function renderHeroes() {
 }
 
 function renderQuests() {
-  let h = `<div class="switches mission-tabs"><button data-act="missionTab" data-id="story" aria-pressed="${!M.guild}">冰原余生 · ${S.quest}/${QUESTS.length}</button><button data-act="missionTab" data-id="guild" aria-pressed="${!!M.guild}">北境公会${contractReady()?' · 可领取':''}</button></div>`;
+  let h = `<div class="switches mission-tabs"><button data-act="missionTab" data-id="story" aria-pressed="${!M.guild&&!M.honors}">北境史诗 · ${S.quest}/${QUESTS.length}</button><button data-act="missionTab" data-id="guild" aria-pressed="${!!M.guild}">北境公会${contractReady()?' · 可领':''}</button><button data-act="missionTab" data-id="honors" aria-pressed="${!!M.honors}">每日与成就</button></div>`;
+  if(M.honors) return h+renderHonors();
   if (M.guild) return h + renderGuild();
-  h += '<div class="section-title">第一章 · 冰原余生</div>';
+  const chapter=M.chapter ?? currentChapter();
+  h += chapterIntro(chapter);
   QUESTS.forEach((q, i) => {
+    if(chapterOf(i)!==chapter) return;
     const done = i < S.quest;
     const cur = i === S.quest;
     const ready = cur && q.check(S);
     h += '<div class="questrow ' + (done ? 'done' : cur ? 'cur' : 'locked') + '">' +
       '<span class="qic">' + (done ? '<img src="assets/check.svg" alt="完成">' : String(i+1).padStart(2,'0')) + '</span><div class="qbody">' +
       '<div class="qname">' + q.name + '</div><div class="qrew">' + questPrizes(q.reward) + '</div></div>' +
-      (ready ? '<button class="btn fire sm" data-act="claim">领取</button>' : cur ? '<span class="dim" style="font-size:11px">进行中</span>' : '') +
+      (ready ? '<button class="btn fire sm" data-act="claim">领取</button>' : cur && q.tab ? realmButton('tab',q.tab,'前往') : cur ? '<span class="dim" style="font-size:11px">进行中</span>' : '') +
       '</div>';
   });
-  if (S.quest >= QUESTS.length) h += '<div class="panel gold" style="text-align:center;font-size:14px">👑 你已成为冰原领主！继续扩张你的避难所吧。</div>';
+  if (S.quest >= QUESTS.length && chapter===3) h += '<div class="panel gold">北境盟主 · 三城共同点亮了冰原上的第一条长明航线。</div>';
   return h;
 }
 
 let lastViewHtml;
 function renderAll() {
+  rolloverSeason();
+  refreshDay();
+  $('#app').dataset.theme=S.legends.theme;
+  $('#app').dataset.trim=S.legends.trim;
   const changed = $('#app').dataset.view !== S.view;
   $('#app').dataset.view = S.view;
+  $('#app').classList.toggle('panoramic',S.view==='city' && !!M.panorama);
   renderTopbar();
   renderQuestChip();
   const v = $('#view');
-  const html = { city: renderCity, world: renderWorld, heroes: renderHeroes, quests: renderQuests, expedition: renderExpedition, store: renderStore }[S.view]();
+  const html = { city: renderCity, civ: renderCiv, world: renderWorld, heroes: renderHeroes, quests: renderQuests, expedition: renderExpedition, store: renderStore }[S.view]();
   if (html !== lastViewHtml) {
     const st = changed ? 0 : v.scrollTop;
     v.innerHTML = lastViewHtml = html;
     v.scrollTop = st;
+    mountLivingView();
   }
   document.querySelectorAll('.navbtn').forEach(b => b.classList.toggle('on', b.dataset.view === S.view));
-  $('.navbtn[data-view=quests]').classList.toggle('payday',contractReady());
+  $('.navbtn[data-view=quests]').classList.toggle('payday',contractReady()||honorsReady());
+  $('.navbtn[data-view=world]').classList.toggle('payday',!!S.realm.crisis);
   renderWeather();
 }
 
@@ -668,7 +691,7 @@ function openBuilding(i) {
     return openBuildMenu(i);
   }
   const b = slot.b, def = BUILDINGS[b];
-  let h = '<h3>' + def.icon + ' ' + def.name + ' <span class="blv ice" style="font-size:12px">Lv.' + slot.lv + '</span></h3><div class="msub">' + def.desc + '</div>';
+  let h = districtHeader(slot) + '<div class="msub">' + def.desc + '</div>';
 
   if (b === 'barracks') {
     if (S.training) {
@@ -730,6 +753,7 @@ function openBuilding(i) {
   }
   h += upgradeSection(i);
   openModal(h);
+  paintDistricts();
 }
 
 function openBuildMenu(i) {
@@ -814,7 +838,7 @@ function openSettings() {
   openModal('<h3>⚙️ 设置</h3>' +
     '<div class="mrow"><span>存档</span><span class="dim">自动保存于本浏览器</span></div>' +
     '<div class="mrow"><span>上次保存</span><span class="dim">' + new Date(S.lastSeen).toLocaleTimeString() + '</span></div>' +
-    '<div class="msub" style="margin-top:10px">《冰原纪元》是一个致敬《无尽冬日》《奔奔王国》的网页单机原型：休闲开场 → 城建生产 → 英雄养成 → 大地图征伐。离线期间资源照常生产（上限 2 小时）。</div>' +
+    archiveControls() +
     '<div class="mactions"><button class="btn danger" data-act="reset">🗑️ 重置存档</button></div>');
 }
 
@@ -865,12 +889,12 @@ function doRecruit() {
   const pool = HEROES.filter(h => h.rar === rar);
   const d = pool[Math.floor(Math.random() * pool.length)];
   const owned = heroById(d.id);
-  if (owned) S.xp += DUPE_XP[rar];
+  if (owned) { S.xp += DUPE_XP[rar]; S.legends.dust+=5; }
   else S.heroes.push({ id: d.id, lv: 1 });
   M.hero = d.id;
   chime(rar === 'SSR' ? 659 : 330, 1.6);
-  let h = `<div class="reveal-hero ${rar}">${portrait(d)}<b>${rar}　${owned ? '重逢' : '新英雄加入'}</b>
-    <h2>${d.name}</h2><p>${owned ? `转化为 ${DUPE_XP[rar]} 经验` : `攻击 +${d.atk}%　减伤 +${d.def}%　负重 +${d.hp}%`}</p></div>`;
+  let h = `<div class="reveal-hero ${rar}">${portrait(d)}<div class="unveil" aria-hidden="true"></div><b>${rar}　${owned ? '重逢' : '新英雄加入'}</b>
+    <h2>${d.name}</h2><p>${owned ? `转化为 ${DUPE_XP[rar]} 经验 · 星砂 +5` : `攻击 +${d.atk}%　减伤 +${d.def}%　负重 +${d.hp}%`}</p></div>`;
   h += '<div class="mactions"><button class="btn" data-act="closeModal">收下</button>' +
     (S.tokens > 0 ? '<button class="btn gold" data-act="recruit">再招募 ×1</button>' : '') + '</div>';
   openModal(h);
@@ -895,7 +919,7 @@ function dispatch(i, kind) {
   const workTime = kind === 'gather' ? (15 + t.lv * 5) * 1000 : 12000;
   S.marches.push({ id: 'm' + now() + Math.floor(Math.random() * 999), tile: i, kind, troops, heroId, phase: 'out', tEnd: now() + travel, phaseTotal: travel, travel, workTime, loot: null });
   closeModal();
-  S.view = 'world';
+  S.view = 'world'; S.realm.tab='wilds';
   toast('🚩 部队已出发', 'good');
   renderAll(); save();
 }
@@ -923,11 +947,7 @@ function claimQuest() {
   S.frontier.coins += 15;
   S.quest++;
   toast('任务完成：' + q.name + ' · 霜币 +15', 'gold');
-  if (S.quest >= QUESTS.length) {
-    openModal('<div class="recruitflash"><span class="bigic">👑</span><div class="rname gold">第一章 · 冰原余生 完成！</div>' +
-      '<div class="msub" style="margin-top:10px">你从一堆篝火起步，建立了冰原上最强大的避难所。<br>称号解锁：<b class="gold">冰原领主</b><br><br>世界仍在继续：扩张城市、收集英雄、征服更远的冰原。</div></div>' +
-      '<div class="mactions"><button class="btn fire" data-act="closeModal">继续征程</button></div>');
-  }
+  if (S.quest===QUESTS.length || chapterOf(S.quest-1)!==currentChapter()) finishChapter(chapterOf(S.quest-1));
   renderAll(); save();
 }
 
@@ -938,16 +958,22 @@ document.addEventListener('click', e => {
   const act = el.dataset.act;
   chime(act === 'begin' ? 110 : 440, act === 'begin' ? 2 : .16);
   switch (act) {
+    case 'legend': legendAction(el.dataset); break;
+    case 'archive': archiveAction(el.dataset.op); break;
+    case 'realm': realmAction(el.dataset); break;
+    case 'panorama': M.panorama=!M.panorama; renderAll(); break;
+    case 'dispatchNote': answerDispatch(el.dataset.id); break;
+    case 'civic': civicAction(el.dataset); break;
     case 'trail': trailAction(el.dataset); break;
     case 'preview': previewGoods(el.dataset.id); break;
     case 'market': marketAction(el.dataset); break;
-    case 'missionTab': M.guild = el.dataset.id==='guild'; renderAll(); break;
+    case 'missionTab': M.guild = el.dataset.id==='guild'; M.honors=el.dataset.id==='honors'; M.chapter=null; renderAll(); break;
     case 'contract': collectContract(Number(el.dataset.id)); break;
     case 'begin': $('#intro').hidden = true; startHook(); break;
     case 'forecast': openForecast(); break;
     case 'prepare': prepareWeather(el.dataset.plan); break;
-    case 'nav': S.view = el.dataset.view; renderAll(); break;
-    case 'gotoQuests': M.guild = S.quest>=QUESTS.length; S.view = 'quests'; renderAll(); break;
+    case 'nav': M.panorama=false; S.view = el.dataset.view; if(S.view==='world'&&!el.classList.contains('navbtn')) S.realm.tab='wilds'; renderAll(); break;
+    case 'gotoQuests': M.chapter=null; M.honors=false; M.guild = S.quest>=QUESTS.length; S.view = 'quests'; renderAll(); break;
     case 'settings': resetArmed = false; openSettings(); break;
     case 'closeModal': closeModal(); break;
     case 'backdrop': if (e.target === el) closeModal(); break;
@@ -1079,9 +1105,11 @@ function startHook() {
       H.spawnT -= dt;
       if (H.spawnT <= 0) {
         H.spawnT = Math.max(.8, 1.6 - (35 - H.t) * .022);
-        H.wolves.push({ x: W + 30, y: Hh * (.53 + Math.random() * .29), v: 40 + Math.random() * 35 + (35 - H.t) * 1.2, wob: Math.random() * 6.28 });
+        const depth = Math.random();
+        H.wolves.push({ x: W + 30, y: Hh * (.53 + depth * .29), v: 40 + Math.random() * 35 + (35 - H.t) * 1.2,
+          stride: Math.random(), size: .85 + depth * .22, lead: Math.random() < .5 });
       }
-      for (const w of H.wolves) { w.x -= w.v * dt; w.wob += dt * 8; }
+      for (const w of H.wolves) advanceWolf(w, dt);
       for (const s of H.shots) { s.x += s.vx * dt; s.y += s.vy * dt; }
       H.shots = H.shots.filter(s => s.x > -20 && s.x < W + 20 && s.y > -20 && s.y < Hh + 20);
       for (const s of H.shots) {
@@ -1107,6 +1135,7 @@ function startHook() {
     // draw
     ctx.clearRect(0, 0, W, Hh);
     paintCamp(ctx, f, ts);
+    H.wolves.sort((a,b) => a.y - b.y);
     for (const w of H.wolves) paintWolf(ctx, w);
     ctx.fillStyle = '#ffd166';
     for (const s of H.shots) { ctx.beginPath(); ctx.arc(s.x, s.y, 4, 0, 6.28); ctx.fill(); }
